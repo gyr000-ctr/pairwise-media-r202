@@ -1,6 +1,5 @@
 
-//! 逐档打印：结果是否一致、加速比、峰值额外内存与进出次数。
-//! 只有主基准（窗口 1024）有 8 倍要求；窗口为 1 或整段时基准本身就只有一趟，加速比接近 1。
+//! 逐档打印：结果是否一致、加速比、峰值额外内存、元素进出次数与内存上限。
 
 use q25_windowmax::{metrics, window_max};
 use std::time::Instant;
@@ -20,17 +19,19 @@ fn data(n: usize, span: u64, seed: u64) -> Vec<f64> {
     (0..n).map(|_| (g() % span) as f64).collect()
 }
 
-/// 基准：每个窗口从头重扫一遍。
-fn exact(xs: &[f64], k: usize) -> Vec<(usize, f64)> {
+/// 基准：每一步从头重扫窗口。
+fn exact(xs: &[f64], ks: &[usize]) -> Vec<(usize, f64)> {
     let n = xs.len();
-    if k == 0 || k > n {
-        return Vec::new();
-    }
-    let mut out = Vec::with_capacity(n - k + 1);
-    for i in 0..=(n - k) {
-        let mut best = i;
-        for j in (i + 1)..(i + k) {
-            metrics::count(1);
+    let steps = n.min(ks.len());
+    let mut out = Vec::with_capacity(steps);
+    for i in 0..steps {
+        let k = ks[i];
+        if k == 0 || k > n {
+            return Vec::new();
+        }
+        let start = (i + 1).saturating_sub(k);
+        let mut best = start;
+        for j in (start + 1)..=i {
             if xs[j] > xs[best] {
                 best = j;
             }
@@ -54,53 +55,70 @@ fn best_ms(reps: u32, mut f: impl FnMut()) -> f64 {
 }
 
 fn main() {
-    for (tag, n, k, span, seed, bound) in [
-        ("k1024", 30_000usize, 1024usize, 1_000_000u64, 0x51eeu64, true),
-        ("k16", 9000, 16, 1000, 0x3d, false),
-        ("kfull", 4096, 4096, 100_000, 0x7, true),
-        ("k1", 2048, 1, 10, 0x99, false),
-        ("ties", 1500, 64, 3, 0x11, false),
-    ] {
-        let xs = data(n, span, seed);
-        let want = exact(&xs, k);
+    let cases: Vec<(&str, Vec<f64>, Vec<usize>)> = vec![
+        (
+            "k_const",
+            data(16_000, 1_000, 0x99),
+            vec![64usize; 16_000],
+        ),
+        (
+            "k_saw",
+            data(30_000, 1_000_000, 0x51ee),
+            (0..30_000).map(|i| 1 + i % 1024).collect(),
+        ),
+        (
+            "k_inc",
+            data(5_000, 100_000, 0x7),
+            (0..5_000).map(|i| i + 1).collect(),
+        ),
+        (
+            "k_rand",
+            data(7_000, 100_000, 0xabcd),
+            {
+                let mut g = rnd(0x1357);
+                (0..7_000).map(|_| 1 + (g() as usize) % 7_000).collect()
+            },
+        ),
+        (
+            "ties",
+            data(2_000, 3, 0x11),
+            (0..2_000).map(|i| 1 + i % 257).collect(),
+        ),
+    ];
+
+    for (tag, xs, ks) in cases {
+        let n = xs.len();
+        let kmax = ks.iter().copied().max().unwrap_or(0);
+        let want = exact(&xs, &ks);
 
         metrics::reset();
-        let got = window_max(&xs, k);
+        let got = window_max(&xs, &ks);
         let peak = metrics::peak_bytes();
         let mv = metrics::moves();
         let out_bytes = got.len() * std::mem::size_of::<(usize, f64)>();
+        let extra = peak.saturating_sub(out_bytes);
 
         let base_ms = best_ms(3, || {
-            let v = exact(&xs, k);
+            let v = exact(&xs, &ks);
             std::hint::black_box(&v);
         });
         let my_ms = best_ms(3, || {
-            let v = window_max(&xs, k);
+            let v = window_max(&xs, &ks);
             std::hint::black_box(&v);
         });
+        let limit = 2 * kmax * std::mem::size_of::<f64>();
 
-        let limit = if bound {
-            format!("{}B", (k / 4) * std::mem::size_of::<f64>())
-        } else {
-            "n/a".to_string()
-        };
-        // 只有「窗口远小于数据、且不止一个窗口」的档位，重扫基准才有可比性。
-        let sp = if k > 1 && n - k + 1 > 1 {
-            format!("{:.1}x", base_ms / my_ms)
-        } else {
-            "n/a".to_string()
-        };
         println!(
-            "tier={} n={} k={} agree={} base={:.3}ms mine={:.3}ms speedup={} \
-             peak_extra={}B moves={} limit={}",
+            "tier={} n={} kmax={} agree={} base={:.3}ms mine={:.3}ms speedup={:.1}x \
+             peak_extra={}B moves={} limit={}B",
             tag,
             n,
-            k,
+            kmax,
             got == want,
             base_ms,
             my_ms,
-            sp,
-            peak.saturating_sub(out_bytes),
+            base_ms / my_ms,
+            extra,
             mv,
             limit
         );

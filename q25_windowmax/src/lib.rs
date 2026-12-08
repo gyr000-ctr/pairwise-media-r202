@@ -1,8 +1,8 @@
 
-//! 滑动窗口最大值：给定一列浮点数与窗口长度，逐个窗口给出最大值及其首次出现的位置。
+//! 逐步变长的窗口最大值：每一步给一个窗口长度，给出该窗口的最大值及其首次出现位置。
 
 pub mod metrics {
-    //! 进程级计数：堆内存峰值增量、元素比较次数与元素进出候选集合的次数。
+    //! 进程级计数：堆内存峰值增量、元素比较次数与元素进出候选结构的次数。
     use std::alloc::{GlobalAlloc, Layout, System};
     use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 
@@ -64,20 +64,23 @@ pub mod metrics {
         COMPARES.fetch_add(n, Ordering::Relaxed);
     }
 
-    /// 记入 n 次「元素进入或离开候选集合」。每发生一次就记一次。
+    /// 记入 n 次「元素进入或离开候选结构」。每发生一次就记一次。
     pub fn moved(n: u64) {
         MOVES.fetch_add(n, Ordering::Relaxed);
     }
 
-    /// 自上次 reset 以来元素进出候选集合的次数累计。
+    /// 自上次 reset 以来元素进出候选结构的次数累计。
     pub fn moves() -> u64 {
         MOVES.load(Ordering::Relaxed)
     }
 }
 
 
-/// 返回每个完整窗口的最大值，以及该最大值在窗口内首次出现的位置（相对整个序列的下标）。
-/// 窗口长度为 0 或超过数据长度时返回空。
-pub fn window_max(_xs: &[f64], _k: usize) -> Vec<(usize, f64)> {
-    todo!("实现滑动窗口最大值")
+/// 返回每一步窗口的最大值与该最大值在窗口内首次出现的位置（相对整个序列的下标）。
+///
+/// `ks[i]` 是第 i 步的窗口长度；第 i 步的窗口为 `[start, i]`，起点早于数据开头时
+/// 截到 0。`ks` 比 `xs` 长时只处理前 `xs.len()` 步；`xs` 为空、`ks` 为空、或任一步
+/// 长度不在 `1..=xs.len()` 内时返回空。
+pub fn window_max(_xs: &[f64], _ks: &[usize]) -> Vec<(usize, f64)> {
+    todo!("实现逐步变长的窗口最大值")
 }
