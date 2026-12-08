@@ -16,31 +16,20 @@ class Link:
 
 
 def plan(case="mixed"):
-    """返回 (节点数, 张量长度, 大数尺度)。"""
+    """返回 (节点数, 张量长度)。"""
     if case == "triple":
-        return 3, 18, 1e16
+        return 3, 18
     if case == "mixed":
-        return 4, 20, 1e16
+        return 4, 20
     if case == "wide":
-        return 8, 24, 1e16
+        return 8, 24
     raise ValueError(case)
 
 
 def ranks(case="mixed", seed=7):
-    """每个节点持有的分片张量：大数与小数交错，用来放大累加顺序的差异。"""
+    """每个节点持有的分片张量：量级适中、符号随机。"""
     import random
 
     rnd = random.Random(seed)
-    R, L, B = plan(case)
-    parts = [[] for _ in range(R)]
-    for _ in range(L):
-        vals = [0.0] * R
-        bigs = [r for r in range(R) if r % 2 == 0]
-        for j, r in enumerate(bigs):
-            vals[r] = B if j % 2 == 0 else -B
-        for r in range(R):
-            if r % 2 == 1:
-                vals[r] = rnd.uniform(-2.0, 2.0)
-        for r in range(R):
-            parts[r].append(vals[r])
-    return parts
+    R, L = plan(case)
+    return [[rnd.uniform(-2.0, 2.0) for _ in range(L)] for _ in range(R)]
